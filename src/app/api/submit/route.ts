@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
+import { Resend } from "resend";
+
+const NOTIFY_EMAIL = "eu@brennooliver.com.br";
 
 function formatIntakeMd(data: Record<string, unknown>): string {
   const arr = (v: unknown) =>
@@ -109,12 +112,56 @@ ${str(data.observacoes)}
 `;
 }
 
+function formatEmailHtml(data: Record<string, unknown>, md: string): string {
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "—");
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background:#0a0a0a;font-family:Arial,sans-serif;">
+  <div style="max-width:600px;margin:0 auto;padding:32px 24px;">
+
+    <div style="margin-bottom:32px;">
+      <span style="color:#e5000f;font-weight:900;font-size:20px;">B</span>
+      <span style="color:#f5f5f5;font-weight:600;font-size:20px;">mídia</span>
+    </div>
+
+    <div style="background:#141414;border:1px solid #2a2a2a;border-radius:12px;padding:24px;margin-bottom:24px;">
+      <p style="color:#6b7280;font-size:12px;margin:0 0 8px;">Novo briefing recebido</p>
+      <h1 style="color:#f5f5f5;font-size:22px;margin:0 0 4px;">${str(data.razaoSocial)}</h1>
+      <p style="color:#9ca3af;font-size:14px;margin:0;">${str(data.ramoAtividade)} · ${str(data.endereco)}</p>
+    </div>
+
+    <div style="background:#141414;border:1px solid #2a2a2a;border-radius:12px;padding:24px;margin-bottom:24px;">
+      <h2 style="color:#e5000f;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin:0 0 16px;">Responsável</h2>
+      <table style="width:100%;border-collapse:collapse;">
+        <tr><td style="color:#6b7280;font-size:13px;padding:4px 0;width:40%;">Nome</td><td style="color:#f5f5f5;font-size:13px;padding:4px 0;">${str(data.nomeResponsavel)}</td></tr>
+        <tr><td style="color:#6b7280;font-size:13px;padding:4px 0;">E-mail</td><td style="color:#f5f5f5;font-size:13px;padding:4px 0;">${str(data.emailResponsavel)}</td></tr>
+        <tr><td style="color:#6b7280;font-size:13px;padding:4px 0;">WhatsApp</td><td style="color:#f5f5f5;font-size:13px;padding:4px 0;">${str(data.telefoneResponsavel)}</td></tr>
+        <tr><td style="color:#6b7280;font-size:13px;padding:4px 0;">Instagram</td><td style="color:#f5f5f5;font-size:13px;padding:4px 0;">${str(data.instagram)}</td></tr>
+        <tr><td style="color:#6b7280;font-size:13px;padding:4px 0;">Prazo início</td><td style="color:#f5f5f5;font-size:13px;padding:4px 0;">${str(data.prazoInicio)}</td></tr>
+      </table>
+    </div>
+
+    <div style="background:#141414;border:1px solid #2a2a2a;border-radius:12px;padding:24px;margin-bottom:24px;">
+      <h2 style="color:#e5000f;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin:0 0 16px;">Briefing completo</h2>
+      <pre style="color:#d1d5db;font-size:12px;line-height:1.7;white-space:pre-wrap;margin:0;font-family:monospace;">${md}</pre>
+    </div>
+
+    <p style="color:#374151;font-size:12px;text-align:center;margin:0;">
+      Bmídia · ${new Date().toLocaleDateString("pt-BR")}
+    </p>
+  </div>
+</body>
+</html>`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const data = await req.json();
     const md = formatIntakeMd(data);
 
-    // Salva localmente no output do squad (quando rodando em dev local)
+    // Salva localmente no output do squad (dev local)
     const squadOutputDir = join(
       process.cwd(),
       "..",
@@ -130,13 +177,17 @@ export async function POST(req: NextRequest) {
       const filename = `client-intake-${Date.now()}.md`;
       await writeFile(join(squadOutputDir, filename), md, "utf-8");
     } catch {
-      // Em produção (Vercel) o filesystem é read-only — salva só o log
-      console.log("Briefing recebido (produção):", data.razaoSocial);
+      // Filesystem read-only em produção — segue para o e-mail
     }
 
-    // Log completo para debug
-    console.log("=== NOVO BRIEFING ===");
-    console.log(md);
+    // Envia e-mail com o briefing completo
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    await resend.emails.send({
+      from: "Bmídia Form <onboarding@resend.dev>",
+      to: NOTIFY_EMAIL,
+      subject: `📋 Novo briefing — ${data.razaoSocial || "Cliente"}`,
+      html: formatEmailHtml(data, md),
+    });
 
     return NextResponse.json({ ok: true });
   } catch (err) {
