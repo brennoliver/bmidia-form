@@ -4,6 +4,61 @@ import { join } from "path";
 import { Resend } from "resend";
 
 const NOTIFY_EMAIL = "eu@brennooliver.com.br";
+const NOTION_CRM_DB = "be9cbc22-7dac-83b3-a0e7-0724092bea94";
+
+async function createNotionEntry(data: Record<string, unknown>) {
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+
+  const nome = str(data.razaoSocial) || "Novo cliente";
+  const site = str(data.site);
+  const orcamento = str(data.orcamentoAnuncios);
+
+  // Mapeia orçamento do formulário para opção do CRM
+  const orcamentoMap: Record<string, string> = {
+    "R$ 500 a R$ 1.500/mês": "Até R$1.00000",
+    "R$ 1.500 a R$ 3.000/mês": "Entre R$ 1.000 e R$ 3.000",
+    "Acima de R$ 3.000/mês": "Entre R$ 1.000 e R$ 3.000",
+  };
+
+  const properties: Record<string, unknown> = {
+    Negócio: { title: [{ text: { content: nome } }] },
+    Etapa: { status: { name: "Briefing" } },
+    Origem: { select: { name: "Site" } },
+  };
+
+  if (site) properties.Site = { url: site.startsWith("http") ? site : `https://${site}` };
+  if (orcamentoMap[orcamento]) properties["Orçamento"] = { select: { name: orcamentoMap[orcamento] } };
+
+  // Corpo da página com o briefing completo
+  const content = [
+    { object: "block", type: "heading_2", heading_2: { rich_text: [{ text: { content: "Dados do briefing" } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Ramo: ${str(data.ramoAtividade)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Responsável: ${str(data.nomeResponsavel)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `E-mail: ${str(data.emailResponsavel)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `WhatsApp: ${str(data.telefoneResponsavel)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Instagram: ${str(data.instagram)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Endereço: ${str(data.endereco)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Prazo início: ${str(data.prazoInicio)}` } }] } },
+    { object: "block", type: "divider", divider: {} },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Resultado excelente: ${str(data.resultadoExcelente)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Diferenciais: ${str(data.diferenciais)}` } }] } },
+    { object: "block", type: "paragraph", paragraph: { rich_text: [{ text: { content: `Público-alvo: ${str(data.publicoAlvo)}` } }] } },
+  ];
+
+  await fetch("https://api.notion.com/v1/pages", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.NOTION_TOKEN}`,
+      "Content-Type": "application/json",
+      "Notion-Version": "2022-06-28",
+    },
+    body: JSON.stringify({
+      parent: { database_id: NOTION_CRM_DB },
+      properties,
+      children: content,
+    }),
+  });
+}
 
 function formatIntakeMd(data: Record<string, unknown>): string {
   const arr = (v: unknown) =>
@@ -178,6 +233,11 @@ export async function POST(req: NextRequest) {
       await writeFile(join(squadOutputDir, filename), md, "utf-8");
     } catch {
       // Filesystem read-only em produção — segue para o e-mail
+    }
+
+    // Cria entrada no Notion CRM
+    if (process.env.NOTION_TOKEN) {
+      await createNotionEntry(data).catch((e) => console.error("Notion error:", e));
     }
 
     // Envia e-mail com o briefing completo
