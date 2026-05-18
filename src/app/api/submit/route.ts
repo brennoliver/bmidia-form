@@ -4,7 +4,7 @@ import { join } from "path";
 import { Resend } from "resend";
 
 const NOTIFY_EMAIL = "eu@brennooliver.com.br";
-const NOTION_CRM_DB = "be9cbc22-7dac-83b3-a0e7-0724092bea94";
+const NOTION_CRM_DB = "b25cbc22-7dac-835d-9064-0189a0a7fc04";
 
 async function createNotionEntry(data: Record<string, unknown>) {
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
